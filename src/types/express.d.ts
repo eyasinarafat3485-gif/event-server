@@ -1,4 +1,3 @@
-
 import type { UserRole } from "../../modules/auth/auth.interface.js";
 
 declare global {
