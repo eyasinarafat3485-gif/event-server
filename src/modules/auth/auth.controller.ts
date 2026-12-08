@@ -1,4 +1,3 @@
-
 import type { Request, Response, NextFunction } from "express";
 import { authService } from "./auth.service.js";
 
