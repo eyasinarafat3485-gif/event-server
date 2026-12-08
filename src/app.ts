@@ -3,12 +3,14 @@ import express, {
   type Request,
   type Response,
 } from "express";
+import authRoutes from "./modules/auth/auth.route.js";
 const app: Application = express();
 
 app.use(express.json());
-app.use(express.text());
 app.use(express.urlencoded({ extended: true }));
 
+
+app.use("/api/v1/auth", authRoutes);
 
 app.get("/", (req: Request, res: Response) => {
   // console.log(req);
