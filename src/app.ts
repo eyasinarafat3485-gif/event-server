@@ -10,9 +10,7 @@ const app: Application = express();
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-
 app.use("/api/v1/auth", authRoutes);
-
 
 app.get("/", (req: Request, res: Response) => {
   // console.log(req);
