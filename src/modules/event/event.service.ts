@@ -72,46 +72,66 @@ const createEvent = async (
 };
 
 const getAllEvents = async (search?: string) => {
-  let query = `SELECT * FROM events ORDER BY created_at DESC`;
-  let values: string[] = [];
+  const searchTerm = search?.trim();
 
-  if (search) {
-    query = `
-        SELECT * FROM events
-        WHERE title ILIKE $1 OR description ILIKE $1
-        ORDER BY created_at DESC
-        `;
-    values = [`%${search}%`];
-  }
-  const { rows } = await pool.query(query, values);
-  return rows;
+  const query = searchTerm
+    ? {
+        text: `
+          SELECT *
+          FROM events
+          WHERE title ILIKE $1
+             OR description ILIKE $1
+          ORDER BY created_at DESC
+        `,
+        values: [`%${searchTerm}%`],
+      }
+    : {
+        text: `
+          SELECT *
+          FROM events
+          ORDER BY created_at DESC
+        `,
+        values: [],
+      };
+
+  const result = await pool.query(query.text, query.values);
+
+  return result.rows;
 };
 
 const getEventById = async (id: number) => {
-  if (!Number.isInteger(id) || id <= 0) {
+  if (!Number.isSafeInteger(id) || id <= 0) {
     throw new AppError(400, "Invalid event ID");
   }
 
-  const { rows } = await pool.query(
-    `SELECT
-       e.*,
-       json_build_object(
-         'id', u.id,
-         'name', u.name,
-         'email', u.email
-       ) AS organizer
-     FROM events e
-     JOIN users u ON e.organizer_id = u.id
-     WHERE e.id = $1`,
+  const eventResult = await pool.query(
+    `SELECT * FROM events WHERE id = $1`,
     [id],
   );
 
-  if (rows.length === 0) {
+  if (eventResult.rowCount === 0) {
     throw new AppError(404, "Event not found");
   }
 
-  return rows[0];
+  const event = eventResult.rows[0];
+
+  const organizerResult = await pool.query(
+    `SELECT id, name, email FROM users WHERE id = $1`,
+    [event.organizer_id],
+  );
+
+  const organizer = organizerResult.rows[0];
+
+  return {
+    ...event,
+    organizer: {
+      id: organizer.id,
+      name: organizer.name,
+      email: organizer.email,
+    },
+  };
 };
+
 
 export const eventService = {
   createEvent,
