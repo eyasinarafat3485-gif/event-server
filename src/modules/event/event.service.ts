@@ -87,7 +87,34 @@ const getAllEvents = async (search?: string) => {
   return rows;
 };
 
+const getEventById = async (id: number) => {
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new AppError(400, "Invalid event ID");
+  }
+
+  const { rows } = await pool.query(
+    `SELECT
+       e.*,
+       json_build_object(
+         'id', u.id,
+         'name', u.name,
+         'email', u.email
+       ) AS organizer
+     FROM events e
+     JOIN users u ON e.organizer_id = u.id
+     WHERE e.id = $1`,
+    [id],
+  );
+
+  if (rows.length === 0) {
+    throw new AppError(404, "Event not found");
+  }
+
+  return rows[0];
+};
+
 export const eventService = {
   createEvent,
   getAllEvents,
+  getEventById,
 };

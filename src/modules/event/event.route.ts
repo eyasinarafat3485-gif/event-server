@@ -13,5 +13,6 @@ router.post(
 );
 
 router.get("/", eventController.getAllEvents)
+router.get("/:id", eventController.getEventById)
 
 export const eventRoute = router;
