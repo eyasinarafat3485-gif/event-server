@@ -13,6 +13,19 @@ const createEvent = async (req: Request, res: Response) => {
   });
 };
 
+const getAllEvents = async (req: Request, res: Response) => {
+  const search =
+    typeof req.query.search === "string" ? req.query.search : undefined;
+
+  const events = await eventService.getAllEvents(search);
+  res.status(200).json({
+    success: true,
+    message: "Events retrieved successfully",
+    data: events,
+  });
+};
+
 export const eventController = {
   createEvent,
+  getAllEvents,
 };
