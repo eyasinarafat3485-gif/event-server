@@ -264,9 +264,9 @@ const updateEvent = async (
     if (
       (data.price !== undefined && typeof data.price !== "number") ||
       !Number.isFinite(priceNumber) ||
-      priceNumber < 0
+      priceNumber <= 0
     ) {
-      throw new AppError(400, "Price must be 0 or greater");
+      throw new AppError(400, "Price must be greater than 0");
     }
 
     // 9. Validate total seats
