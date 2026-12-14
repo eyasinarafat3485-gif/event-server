@@ -12,7 +12,12 @@ router.post(
   eventController.createEvent,
 );
 
-router.get("/", eventController.getAllEvents)
-router.get("/:id", eventController.getEventById)
+router.get("/", eventController.getAllEvents);
+router.get("/:id", eventController.getEventById);
+router.patch(
+  "/:id",
+  authenticate,
+  eventController.updateEvent
+);
 
 export const eventRoute = router;
