@@ -101,9 +101,40 @@ const updateEvent = async (req: Request, res: Response) => {
   }
 };
 
+const deleteEvent = async (req: Request, res: Response) => {
+  try {
+    const eventId = Number(req.params.id);
+
+    if (!Number.isInteger(eventId) || eventId <= 0) {
+      throw new AppError(400, "Invalid event ID");
+    }
+
+    const organizerId = Number(req.user!.id);
+
+    await eventService.deleteEvent(
+      eventId,
+      organizerId,
+      req.user!.role
+    );
+
+    res.status(200).json({
+      success: true,
+      message: "Event deleted successfully",
+      data: null
+    });
+
+  } catch (error: any) {
+    res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.statusCode ? error.message : "Internal Server Error",
+    });
+  }
+};
+
 export const eventController = {
   createEvent,
   getAllEvents,
   getEventById,
   updateEvent,
+  deleteEvent
 };

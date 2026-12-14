@@ -351,7 +351,99 @@ const updateEvent = async (
   }
 };
 
+const deleteEvent = async (
+  eventId: number,
+  organizerId: number,
+  userRole: string
+) => {
+  if (!Number.isInteger(eventId) || eventId <= 0) {
+    throw new AppError(400, "Invalid event ID");
+  }
 
+  const client = await pool.connect();
+  let isTransactionActive = false;
+
+  try {
+    await client.query("BEGIN");
+    isTransactionActive = true;
+
+    // 1. Locate the event and lock it
+    const event = await client.query(
+      `SELECT id, organizer_id
+       FROM events
+       WHERE id = $1
+       FOR UPDATE`,
+      [eventId]
+    );
+
+    if (event.rowCount === 0) {
+      throw new AppError(404, "Event not found");
+    }
+
+    // 2. Verify organizer permission
+    if (userRole !== "organizer") {
+      throw new AppError(
+        403,
+        "Only organizers can delete events"
+      );
+    }
+
+    // 3. Verify event ownership
+    const ownerId = Number(event.rows[0].organizer_id);
+
+    if (ownerId !== organizerId) {
+      throw new AppError(
+        403,
+        "You are not authorized to delete this event"
+      );
+    }
+
+    // 4. Check whether any confirmed booking exists
+    const hasConfirmedBooking = await client.query(
+      `SELECT EXISTS (
+        SELECT 1
+        FROM bookings
+        WHERE event_id = $1
+        AND status = 'confirmed'
+      ) AS has_booking`,
+      [eventId]
+    );
+
+    if (hasConfirmedBooking.rows[0].has_booking) {
+      throw new AppError(
+        400,
+        "Cannot delete event because confirmed bookings exist"
+      );
+    }
+
+    // 5. Remove the event
+    const deletedEvent = await client.query(
+      `DELETE FROM events
+       WHERE id = $1
+       RETURNING id`,
+      [eventId]
+    );
+
+    if (deletedEvent.rowCount === 0) {
+      throw new AppError(404, "Event not found");
+    }
+
+    await client.query("COMMIT");
+    isTransactionActive = false;
+
+    return null;
+
+  } catch (error) {
+    if (isTransactionActive) {
+      await client.query("ROLLBACK");
+    }
+
+    throw error;
+
+  } finally {
+    client.release();
+  }
+};
 
 
 
@@ -359,5 +451,6 @@ export const eventService = {
   createEvent,
   getAllEvents,
   getEventById,
-  updateEvent
+  updateEvent,
+  deleteEvent
 };
