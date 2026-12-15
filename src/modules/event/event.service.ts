@@ -131,14 +131,21 @@ const getEventById = async (id: number) => {
   };
 };
 
+
+
 const updateEvent = async (
   eventId: number,
   organizerId: number,
   userRole: string,
   payload: unknown,
 ) => {
-  if (!Number.isInteger(eventId) || eventId <= 0) {
+  // Validate IDs
+  if (!Number.isSafeInteger(eventId) || eventId <= 0) {
     throw new AppError(400, "Invalid event ID");
+  }
+
+  if (!Number.isSafeInteger(organizerId) || organizerId <= 0) {
+    throw new AppError(401, "Authentication required");
   }
 
   const client = await pool.connect();
@@ -146,9 +153,9 @@ const updateEvent = async (
   try {
     await client.query("BEGIN");
 
-    // 1. Find the event
+    // Find event and lock the row
     const eventResult = await client.query(
-      "SELECT * FROM events WHERE id = $1 FOR UPDATE",
+      `SELECT * FROM events WHERE id = $1 FOR UPDATE`,
       [eventId],
     );
 
@@ -156,35 +163,35 @@ const updateEvent = async (
       throw new AppError(404, "Event not found");
     }
 
-    const event = eventResult.rows[0];
+    const currentEvent = eventResult.rows[0];
 
-    // 2. Check user role and ownership
+    // Check organizer permission
     if (userRole !== "organizer") {
       throw new AppError(403, "Only organizers can update events");
     }
 
-    if (Number(event.organizer_id) !== organizerId) {
+    if (Number(currentEvent.organizer_id) !== organizerId) {
       throw new AppError(403, "You are not authorized to update this event");
     }
 
-    // 3. Check request body
+    // Validate request body
     if (
-      payload === null ||
+      !payload ||
       typeof payload !== "object" ||
       Array.isArray(payload)
     ) {
       throw new AppError(400, "Request body is required");
     }
 
-    const data = payload as Record<string, unknown>;
-    const fields = Object.keys(data);
+    const changes = payload as Record<string, unknown>;
+    const submittedKeys = Object.keys(changes);
 
-    if (fields.length === 0) {
+    if (submittedKeys.length === 0) {
       throw new AppError(400, "At least one field is required");
     }
 
-    // 4. Check allowed fields
-    const allowedFields = [
+    // Allowed update fields
+    const permittedKeys = new Set([
       "title",
       "description",
       "category",
@@ -192,110 +199,107 @@ const updateEvent = async (
       "location",
       "total_seats",
       "price",
-    ];
+    ]);
 
-    for (const field of fields) {
-      if (!allowedFields.includes(field)) {
-        throw new AppError(400, `Invalid update field: ${field}`);
+    for (const key of submittedKeys) {
+      if (!permittedKeys.has(key)) {
+        throw new AppError(400, `Invalid update field: ${key}`);
       }
 
-      if (data[field] === null) {
-        throw new AppError(400, `${field} cannot be null`);
+      if (changes[key] === null) {
+        throw new AppError(400, `${key} cannot be null`);
       }
     }
 
-    // 5. Get updated text values
-    const title = data.title !== undefined ? data.title : event.title;
+    // Prepare text values
+    const title = changes.title ?? currentEvent.title;
+    const description = changes.description ?? currentEvent.description;
+    const category = changes.category ?? currentEvent.category;
+    const location = changes.location ?? currentEvent.location;
 
-    const description =
-      data.description !== undefined ? data.description : event.description;
+    // Validate text fields
+    const textValues = [title, description, category, location];
 
-    const category =
-      data.category !== undefined ? data.category : event.category;
-
-    const location =
-      data.location !== undefined ? data.location : event.location;
-
-    // 6. Validate text fields
     if (
-      typeof title !== "string" ||
-      !title.trim() ||
-      typeof description !== "string" ||
-      !description.trim() ||
-      typeof category !== "string" ||
-      !category.trim() ||
-      typeof location !== "string" ||
-      !location.trim()
+      textValues.some(
+        (value) => typeof value !== "string" || !value.trim(),
+      )
     ) {
       throw new AppError(400, "Invalid or empty text field");
     }
 
-    // 7. Validate event date
-    let eventDate = event.date;
+    // Validate event date
+    let eventDate = currentEvent.date;
 
-    if (data.date !== undefined) {
+    if (changes.date !== undefined) {
       if (
-        typeof data.date !== "string" ||
-        Number.isNaN(Date.parse(data.date))
+        typeof changes.date !== "string" ||
+        !changes.date.trim() ||
+        Number.isNaN(new Date(changes.date).getTime())
       ) {
         throw new AppError(400, "Invalid event date");
       }
 
-      eventDate = new Date(data.date).toISOString();
+      eventDate = new Date(changes.date).toISOString();
     }
 
-    // 8. Validate ticket price
-    const priceValue = data.price !== undefined ? data.price : event.price;
+    // Validate ticket price
+    const priceValue =
+      changes.price !== undefined
+        ? changes.price
+        : currentEvent.price;
 
-    const priceNumber = Number(priceValue);
+    const updatedPrice = Number(priceValue);
 
     if (
-      (data.price !== undefined && typeof data.price !== "number") ||
-      !Number.isFinite(priceNumber) ||
-      priceNumber <= 0
+      (changes.price !== undefined && typeof changes.price !== "number") ||
+      !Number.isFinite(updatedPrice) ||
+      updatedPrice < 0
     ) {
-      throw new AppError(400, "Price must be greater than 0");
+      throw new AppError(400, "Price must be zero or greater");
     }
 
-    // 9. Validate total seats
-    const totalSeats =
-      data.total_seats !== undefined
-        ? data.total_seats
-        : Number(event.total_seats);
+    // Validate total seats
+    const updatedTotalSeats =
+      changes.total_seats !== undefined
+        ? changes.total_seats
+        : Number(currentEvent.total_seats);
 
     if (
-      typeof totalSeats !== "number" ||
-      !Number.isInteger(totalSeats) ||
-      totalSeats <= 0
+      typeof updatedTotalSeats !== "number" ||
+      !Number.isSafeInteger(updatedTotalSeats) ||
+      updatedTotalSeats <= 0
     ) {
       throw new AppError(400, "Total seats must be a positive integer");
     }
 
-    // 10. Calculate available seats
-    let availableSeats = Number(event.available_seats);
+    // Keep available seats unchanged unless total seats are updated
+    let updatedAvailableSeats = Number(currentEvent.available_seats);
 
-    if (data.total_seats !== undefined) {
-      const bookingResult = await client.query(
+    if (changes.total_seats !== undefined) {
+      const confirmedBookings = await client.query(
         `SELECT COALESCE(SUM(tickets_booked), 0) AS sold_tickets
          FROM bookings
          WHERE event_id = $1 AND status = $2`,
         [eventId, "confirmed"],
       );
 
-      const soldTickets = Number(bookingResult.rows[0].sold_tickets);
+      const soldTickets = Number(
+        confirmedBookings.rows[0].sold_tickets,
+      );
 
-      if (totalSeats < soldTickets) {
+      if (updatedTotalSeats < soldTickets) {
         throw new AppError(
           400,
           "Total seats cannot be less than tickets already sold",
         );
       }
 
-      availableSeats = totalSeats - soldTickets;
+      updatedAvailableSeats = updatedTotalSeats - soldTickets;
     }
 
-    // 11. Save updated event
-    const result = await client.query(
+    // Update event
+    const updatedResult = await client.query(
       `UPDATE events
        SET title = $1,
            description = $2,
@@ -309,28 +313,34 @@ const updateEvent = async (
        WHERE id = $9
        RETURNING *`,
       [
-        title,
-        description,
-        category,
+        title.trim(),
+        description.trim(),
+        category.trim(),
         eventDate,
-        location,
-        totalSeats,
-        availableSeats,
-        priceValue,
+        location.trim(),
+        updatedTotalSeats,
+        updatedAvailableSeats,
+        updatedPrice,
         eventId,
       ],
     );
 
     await client.query("COMMIT");
 
-    return result.rows[0];
+    return updatedResult.rows[0];
   } catch (error) {
-    await client.query("ROLLBACK");
+    try {
+      await client.query("ROLLBACK");
+    } catch {
+      // Preserve the original error
+    }
+
     throw error;
   } finally {
     client.release();
   }
 };
+
 
 const deleteEvent = async (
   eventId: number,

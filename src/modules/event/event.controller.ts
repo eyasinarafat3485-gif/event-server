@@ -11,10 +11,7 @@ const eventCreate = async (
     const eventData = req.body;
     const userId = req.user!.id;
 
-    const createdEvent = await eventService.createEvent(
-      eventData,
-      userId,
-    );
+    const createdEvent = await eventService.createEvent(eventData, userId);
 
     res.status(201).json({
       success: true,
@@ -34,8 +31,7 @@ const allEventsGet = async (
   try {
     const queryValue = req.query.search;
 
-    const searchTerm =
-      typeof queryValue === "string" ? queryValue : undefined;
+    const searchTerm = typeof queryValue === "string" ? queryValue : undefined;
 
     const eventList = await eventService.getAllEvents(searchTerm);
 
@@ -79,33 +75,40 @@ const eventGetById = async (
   }
 };
 
-const eventUpdate = async (req: Request, res: Response) => {
+const eventUpdate = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
   try {
-    const eventId = Number(req.params.id);
+    const { id } = req.params;
 
-    if (!Number.isInteger(eventId) || eventId <= 0) {
+    if (typeof id !== "string" || !/^[1-9]\d*$/.test(id)) {
       throw new AppError(400, "Invalid event ID");
     }
 
-    const organizerId = Number(req.user!.id);
+    const eventId = Number(id);
 
-    const result = await eventService.updateEvent(
+    if (!Number.isSafeInteger(eventId)) {
+      throw new AppError(400, "Invalid event ID");
+    }
+
+    const currentUser = req.user!;
+
+    const updatedEvent = await eventService.updateEvent(
       eventId,
-      organizerId,
-      req.user!.role,
+      Number(currentUser.id),
+      currentUser.role,
       req.body,
     );
 
     res.status(200).json({
       success: true,
       message: "Event updated successfully",
-      data: result,
+      data: updatedEvent,
     });
-  } catch (error: any) {
-    res.status(error.statusCode || 500).json({
-      success: false,
-      message: error.statusCode ? error.message : "Internal Server Error",
-    });
+  } catch (err) {
+    next(err);
   }
 };
 
@@ -119,18 +122,13 @@ const eventDelete = async (req: Request, res: Response) => {
 
     const organizerId = Number(req.user!.id);
 
-    await eventService.deleteEvent(
-      eventId,
-      organizerId,
-      req.user!.role
-    );
+    await eventService.deleteEvent(eventId, organizerId, req.user!.role);
 
     res.status(200).json({
       success: true,
       message: "Event deleted successfully",
-      data: null
+      data: null,
     });
-
   } catch (error: any) {
     res.status(error.statusCode || 500).json({
       success: false,
@@ -144,5 +142,5 @@ export const eventController = {
   allEventsGet,
   eventGetById,
   eventUpdate,
-  eventDelete
+  eventDelete,
 };
