@@ -27,6 +27,32 @@ const createBooking = async (req: Request, res: Response) => {
 }
 };
 
+
+const myBookingsGet = async (req: Request, res: Response) => {
+  try {
+    const userId = req.user!.id;
+
+    const bookings = await bookingService.fetchUserBookings(userId);
+
+    res.status(200).json({
+      success: true,
+      message: "Bookings retrieved successfully",
+      data: bookings,
+    });
+  } catch (error: any) {
+    console.log("GET BOOKINGS ERROR:", error);
+
+    res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.statusCode
+        ? error.message
+        : "Internal Server Error",
+    });
+  }
+};
+
+
 export const bookingController = {
-  createBooking
+  createBooking,
+  myBookingsGet
 };
