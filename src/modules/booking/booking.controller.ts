@@ -2,7 +2,7 @@ import type { Request, Response, NextFunction } from "express";
 import { bookingService } from "./booking.service";
 import { AppError } from "../../utils/appError";
 
-const createBooking = async (
+const eventBooking = async (
   req: Request,
   res: Response,
   next: NextFunction,
@@ -28,9 +28,18 @@ const createBooking = async (
   }
 };
 
-const myBookingsGet = async (req: Request, res: Response) => {
+
+const myBookingsGet = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
   try {
-    const userId = req.user!.id;
+    const userId = Number(req.user!.id);
+
+    if (!Number.isSafeInteger(userId) || userId <= 0) {
+      throw new AppError(401, "Authentication required");
+    }
 
     const bookings = await bookingService.fetchUserBookings(userId);
 
@@ -39,17 +48,13 @@ const myBookingsGet = async (req: Request, res: Response) => {
       message: "Bookings retrieved successfully",
       data: bookings,
     });
-  } catch (error: any) {
-    console.log("GET BOOKINGS ERROR:", error);
-
-    res.status(error.statusCode || 500).json({
-      success: false,
-      message: error.statusCode ? error.message : "Internal Server Error",
-    });
+  } catch (error) {
+    next(error);
   }
 };
 
-const cancelBooking = async (req: Request, res: Response) => {
+
+const bookingCancel = async (req: Request, res: Response) => {
   try {
     const bookingId = Number(req.params.id);
     const userId = req.user!.id;
@@ -70,7 +75,7 @@ const cancelBooking = async (req: Request, res: Response) => {
 };
 
 export const bookingController = {
-  eventBooking: createBooking,
+  eventBooking,
   myBookingsGet,
-  bookingCancel: cancelBooking,
+  bookingCancel,
 };

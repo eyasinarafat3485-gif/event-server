@@ -133,8 +133,10 @@ RETURNING
   }
 };
 
+
 const fetchUserBookings = async (userId: number) => {
-  if (!Number.isInteger(userId) || userId <= 0) {
+  // Validate authenticated user
+  if (!Number.isSafeInteger(userId) || userId <= 0) {
     throw new AppError(401, "Authentication required");
   }
 
@@ -164,6 +166,8 @@ const fetchUserBookings = async (userId: number) => {
 
   return rows;
 };
+
+export default { fetchUserBookings };
 
 const cancelBooking = async (bookingId: number, userId: number) => {
   if (!Number.isSafeInteger(bookingId) || bookingId < 1) {
