@@ -28,7 +28,6 @@ const eventBooking = async (
   }
 };
 
-
 const myBookingsGet = async (
   req: Request,
   res: Response,
@@ -53,24 +52,44 @@ const myBookingsGet = async (
   }
 };
 
-
-const bookingCancel = async (req: Request, res: Response) => {
+const bookingCancel = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
   try {
-    const bookingId = Number(req.params.id);
-    const userId = req.user!.id;
+    const { id } = req.params;
 
-    const result = await bookingService.cancelBooking(bookingId, userId);
+    // Validate booking ID
+    if (typeof id !== "string" || !/^[1-9]\d*$/.test(id)) {
+      throw new AppError(400, "Invalid booking ID");
+    }
+
+    const bookingId = Number(id);
+
+    if (!Number.isSafeInteger(bookingId)) {
+      throw new AppError(400, "Invalid booking ID");
+    }
+
+    // Validate authenticated user ID
+    const userId = Number(req.user!.id);
+
+    if (!Number.isSafeInteger(userId) || userId <= 0) {
+      throw new AppError(401, "Authentication required");
+    }
+
+    const result = await bookingService.cancelBooking(
+      bookingId,
+      userId,
+    );
 
     res.status(200).json({
       success: true,
       message: "Booking cancelled successfully",
       data: result,
     });
-  } catch (error: any) {
-    res.status(error.statusCode || 500).json({
-      success: false,
-      message: error.statusCode ? error.message : "Internal Server Error",
-    });
+  } catch (error) {
+    next(error);
   }
 };
 

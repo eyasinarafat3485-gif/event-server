@@ -131,7 +131,6 @@ const getEventById = async (id: number) => {
   };
 };
 
-
 const updateEvent = async (
   eventId: number,
   organizerId: number,
@@ -339,7 +338,6 @@ const updateEvent = async (
     client.release();
   }
 };
-
 
 const deleteEvent = async (
   eventId: number,

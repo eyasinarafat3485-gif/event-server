@@ -6,24 +6,24 @@ const bookingevent = async (
   payload: ICreateBookingPayload,
   attendeeId: number,
 ) => {
-  // Step 1: Validate booking payload
+  // Validate booking payload
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     throw new AppError(400, "Booking information is required");
   }
 
   const { event_id, tickets_booked } = payload;
 
-  // Step 2: Validate event ID
+  // Validate event ID
   if (!Number.isSafeInteger(event_id) || event_id <= 0) {
     throw new AppError(400, "Invalid event ID");
   }
 
-  // Step 3: Validate ticket quantity
+  // Validate ticket quantity
   if (!Number.isSafeInteger(tickets_booked) || tickets_booked <= 0) {
     throw new AppError(400, "Tickets booked must be a positive integer");
   }
 
-  // Step 4: Validate authenticated user
+  // Validate authenticated user
   if (!Number.isSafeInteger(attendeeId) || attendeeId <= 0) {
     throw new AppError(401, "Authentication required");
   }
@@ -32,11 +32,11 @@ const bookingevent = async (
   let transactionStarted = false;
 
   try {
-    // Step 5: Start transaction
+    // Start transaction
     await client.query("BEGIN");
     transactionStarted = true;
 
-    // Step 6: Find and lock event
+    // Find and lock event
     const eventResult = await client.query(
       `SELECT id, organizer_id, date, available_seats
        FROM events
@@ -51,12 +51,12 @@ const bookingevent = async (
 
     const event = eventResult.rows[0];
 
-    // Step 7: Prevent organizer from booking own event
+    // Prevent organizer from booking own event
     if (Number(event.organizer_id) === attendeeId) {
       throw new AppError(403, "You cannot book tickets for your own event");
     }
 
-    // Step 8: Check event date
+    // Check event date
     const eventTime = new Date(event.date).getTime();
 
     if (!Number.isFinite(eventTime) || eventTime <= Date.now()) {
@@ -66,14 +66,14 @@ const bookingevent = async (
       );
     }
 
-    // Step 9: Check available seats
+    // Check available seats
     const availableSeats = Number(event.available_seats);
 
     if (availableSeats < tickets_booked) {
       throw new AppError(400, "Insufficient available seats for this event");
     }
 
-    // Step 10: Update available seats
+    // Update available seats
     await client.query(
       `UPDATE events
        SET available_seats = available_seats - $1,
@@ -82,38 +82,38 @@ const bookingevent = async (
       [tickets_booked, event_id],
     );
 
-    // Step 11: Create booking using current event price
+    // Create booking using current event price
     const bookingResult = await client.query(
       `
-INSERT INTO bookings (
-  event_id,
-  attendee_id,
-  tickets_booked,
-  total_price,
-  status
-)
-SELECT
-  id,
-  $2,
-  $3::INTEGER,
-  price * $3::INTEGER,
-  'confirmed'
-FROM events
-WHERE id = $1
-RETURNING
-  id,
-  event_id,
-  attendee_id,
-  tickets_booked,
-  total_price,
-  status,
-  created_at,
-  updated_at
-`,
+     INSERT INTO bookings (
+      event_id,
+      attendee_id,
+      tickets_booked,
+      total_price,
+      status
+    )
+    SELECT
+      id,
+      $2,
+      $3::INTEGER,
+      price * $3::INTEGER,
+      'confirmed'
+    FROM events
+    WHERE id = $1
+    RETURNING
+      id,
+      event_id,
+      attendee_id,
+      tickets_booked,
+      total_price,
+      status,
+      created_at,
+      updated_at
+    `,
       [event_id, attendeeId, tickets_booked],
     );
 
-    // Step 12: Commit transaction
+    // Commit transaction
     await client.query("COMMIT");
     transactionStarted = false;
 
@@ -135,7 +135,7 @@ RETURNING
 
 
 const fetchUserBookings = async (userId: number) => {
-  // Validate authenticated user
+  // authenticated user
   if (!Number.isSafeInteger(userId) || userId <= 0) {
     throw new AppError(401, "Authentication required");
   }
@@ -167,27 +167,28 @@ const fetchUserBookings = async (userId: number) => {
   return rows;
 };
 
-export default { fetchUserBookings };
 
 const cancelBooking = async (bookingId: number, userId: number) => {
-  if (!Number.isSafeInteger(bookingId) || bookingId < 1) {
+  if (!Number.isSafeInteger(bookingId) || bookingId <= 0) {
     throw new AppError(400, "Invalid booking ID");
   }
 
-  if (!Number.isSafeInteger(userId) || userId < 1) {
+  if (!Number.isSafeInteger(userId) || userId <= 0) {
     throw new AppError(401, "Authentication required");
   }
 
   const connection = await pool.connect();
+  let transactionStarted = false;
 
   try {
     await connection.query("BEGIN");
+    transactionStarted = true;
 
-    // Find the booking and verify its owner
+    // Find booking
     const {
       rows: [booking],
     } = await connection.query(
-      `SELECT id, event_id, attendee_id, tickets_booked, status
+      `SELECT id, event_id, attendee_id
        FROM bookings
        WHERE id = $1`,
       [bookingId],
@@ -197,26 +198,15 @@ const cancelBooking = async (bookingId: number, userId: number) => {
       throw new AppError(404, "Booking not found");
     }
 
+    // Verify booking owner
     if (Number(booking.attendee_id) !== userId) {
-      throw new AppError(403, "You are not allowed to cancel this booking");
+      throw new AppError(
+        403,
+        "You are not allowed to cancel this booking",
+      );
     }
 
-    // Lock the booking before changing its status
-    const lockedBooking = await connection.query(
-      `SELECT id, event_id, tickets_booked, status
-       FROM bookings
-       WHERE id = $1
-       FOR UPDATE`,
-      [bookingId],
-    );
-
-    const currentBooking = lockedBooking.rows[0];
-
-    if (currentBooking.status === "cancelled") {
-      throw new AppError(409, "Booking has already been cancelled");
-    }
-
-    // Lock the related event and check its date
+    // Lock related event first
     const {
       rows: [event],
     } = await connection.query(
@@ -224,13 +214,39 @@ const cancelBooking = async (bookingId: number, userId: number) => {
        FROM events
        WHERE id = $1
        FOR UPDATE`,
-      [currentBooking.event_id],
+      [booking.event_id],
     );
 
     if (!event) {
       throw new AppError(404, "Event not found");
     }
 
+    const {
+      rows: [currentBooking],
+    } = await connection.query(
+      `SELECT id, event_id, attendee_id, tickets_booked, status
+       FROM bookings
+       WHERE id = $1
+       FOR UPDATE`,
+      [bookingId],
+    );
+
+    if (!currentBooking) {
+      throw new AppError(404, "Booking not found");
+    }
+
+    if (Number(currentBooking.attendee_id) !== userId) {
+      throw new AppError(
+        403,
+        "You are not allowed to cancel this booking",
+      );
+    }
+
+    if (currentBooking.status === "cancelled") {
+      throw new AppError(409, "Booking has already been cancelled");
+    }
+
+    // Check event date
     if (new Date(event.date).getTime() <= Date.now()) {
       throw new AppError(
         400,
@@ -238,7 +254,7 @@ const cancelBooking = async (bookingId: number, userId: number) => {
       );
     }
 
-    // Cancel the booking
+    // Update booking status
     const {
       rows: [cancelledBooking],
     } = await connection.query(
@@ -250,7 +266,7 @@ const cancelBooking = async (bookingId: number, userId: number) => {
       ["cancelled", bookingId],
     );
 
-    // Return the booked tickets to the event
+    // Restore available seats
     await connection.query(
       `UPDATE events
        SET available_seats = available_seats + $1,
@@ -260,13 +276,16 @@ const cancelBooking = async (bookingId: number, userId: number) => {
     );
 
     await connection.query("COMMIT");
+    transactionStarted = false;
 
     return cancelledBooking;
   } catch (error) {
-    try {
-      await connection.query("ROLLBACK");
-    } catch {
-      // Keep the original error
+    if (transactionStarted) {
+      try {
+        await connection.query("ROLLBACK");
+      } catch {
+        // Preserve original error
+      }
     }
 
     throw error;
@@ -274,6 +293,7 @@ const cancelBooking = async (bookingId: number, userId: number) => {
     connection.release();
   }
 };
+
 
 export const bookingService = {
   bookingevent,
