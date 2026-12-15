@@ -1,32 +1,32 @@
-import type { Request, Response } from "express";
+import type { Request, Response, NextFunction } from "express";
 import { bookingService } from "./booking.service";
+import { AppError } from "../../utils/appError";
 
-const createBooking = async (req: Request, res: Response) => {
+const createBooking = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
   try {
-    const attendeeId = req.user!.id;
+    // Get authenticated user ID
+    const attendeeId = Number(req.user!.id);
 
-    const result = await bookingService.createBooking(
-      req.body,
-      attendeeId
-    );
+    if (!Number.isSafeInteger(attendeeId) || attendeeId <= 0) {
+      throw new AppError(401, "Authentication required");
+    }
+
+    // Create booking
+    const bookingData = await bookingService.bookingevent(req.body, attendeeId);
 
     res.status(201).json({
       success: true,
       message: "Tickets booked successfully",
-      data: result,
+      data: bookingData,
     });
-  } catch (error: any) {
-  console.log("BOOKING ERROR:", error);
-
-  res.status(error.statusCode || 500).json({
-    success: false,
-    message: error.statusCode
-      ? error.message
-      : "Internal Server Error"
-  });
-}
+  } catch (error) {
+    next(error);
+  }
 };
-
 
 const myBookingsGet = async (req: Request, res: Response) => {
   try {
@@ -44,23 +44,17 @@ const myBookingsGet = async (req: Request, res: Response) => {
 
     res.status(error.statusCode || 500).json({
       success: false,
-      message: error.statusCode
-        ? error.message
-        : "Internal Server Error",
+      message: error.statusCode ? error.message : "Internal Server Error",
     });
   }
 };
-
 
 const cancelBooking = async (req: Request, res: Response) => {
   try {
     const bookingId = Number(req.params.id);
     const userId = req.user!.id;
 
-    const result = await bookingService.cancelBooking(
-      bookingId,
-      userId,
-    );
+    const result = await bookingService.cancelBooking(bookingId, userId);
 
     res.status(200).json({
       success: true,
@@ -70,16 +64,13 @@ const cancelBooking = async (req: Request, res: Response) => {
   } catch (error: any) {
     res.status(error.statusCode || 500).json({
       success: false,
-      message: error.statusCode
-        ? error.message
-        : "Internal Server Error",
+      message: error.statusCode ? error.message : "Internal Server Error",
     });
   }
 };
 
-
 export const bookingController = {
-  createBooking,
+  eventBooking: createBooking,
   myBookingsGet,
-  cancelBooking
+  bookingCancel: cancelBooking,
 };

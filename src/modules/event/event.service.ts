@@ -132,7 +132,6 @@ const getEventById = async (id: number) => {
 };
 
 
-
 const updateEvent = async (
   eventId: number,
   organizerId: number,
@@ -347,79 +346,94 @@ const deleteEvent = async (
   organizerId: number,
   userRole: string,
 ) => {
-  if (!Number.isInteger(eventId) || eventId <= 0) {
+  // Validate event ID
+  if (!Number.isSafeInteger(eventId) || eventId <= 0) {
     throw new AppError(400, "Invalid event ID");
   }
 
+  // Validate authenticated user ID
+  if (!Number.isSafeInteger(organizerId) || organizerId <= 0) {
+    throw new AppError(401, "Authentication required");
+  }
+
   const client = await pool.connect();
-  let isTransactionActive = false;
+  let transactionStarted = false;
 
   try {
     await client.query("BEGIN");
-    isTransactionActive = true;
+    transactionStarted = true;
 
-    // 1. Locate the event and lock it
-    const event = await client.query(
-      `SELECT id, organizer_id
+    // Find the event and lock its row
+    const eventResult = await client.query(
+      `SELECT organizer_id
        FROM events
        WHERE id = $1
        FOR UPDATE`,
       [eventId],
     );
 
-    if (event.rowCount === 0) {
+    // Check event existence first
+    if (eventResult.rows.length === 0) {
       throw new AppError(404, "Event not found");
     }
 
-    // 2. Verify organizer permission
+    // Verify user role
     if (userRole !== "organizer") {
       throw new AppError(403, "Only organizers can delete events");
     }
 
-    // 3. Verify event ownership
-    const ownerId = Number(event.rows[0].organizer_id);
+    // Verify event ownership
+    const eventOwnerId = Number(eventResult.rows[0].organizer_id);
 
-    if (ownerId !== organizerId) {
+    if (eventOwnerId !== organizerId) {
       throw new AppError(403, "You are not authorized to delete this event");
     }
 
-    // 4. Check whether any confirmed booking exists
-    const hasConfirmedBooking = await client.query(
+    // Check for confirmed bookings
+    const bookingCheck = await client.query(
       `SELECT EXISTS (
-        SELECT 1
-        FROM bookings
-        WHERE event_id = $1
-        AND status = 'confirmed'
-      ) AS has_booking`,
-      [eventId],
+         SELECT 1
+         FROM bookings
+         WHERE event_id = $1
+           AND status = $2
+       ) AS has_confirmed_booking`,
+      [eventId, "confirmed"],
     );
 
-    if (hasConfirmedBooking.rows[0].has_booking) {
+    const hasConfirmedBooking =
+      bookingCheck.rows[0].has_confirmed_booking;
+
+    if (hasConfirmedBooking) {
       throw new AppError(
         400,
         "Cannot delete event because confirmed bookings exist",
       );
     }
 
-    // 5. Remove the event
-    const deletedEvent = await client.query(
+    // Delete the event
+    // Cancelled bookings will be removed by ON DELETE CASCADE
+    const deleteResult = await client.query(
       `DELETE FROM events
        WHERE id = $1
        RETURNING id`,
       [eventId],
     );
 
-    if (deletedEvent.rowCount === 0) {
+    if (deleteResult.rows.length === 0) {
       throw new AppError(404, "Event not found");
     }
 
     await client.query("COMMIT");
-    isTransactionActive = false;
+    transactionStarted = false;
 
     return null;
   } catch (error) {
-    if (isTransactionActive) {
-      await client.query("ROLLBACK");
+    if (transactionStarted) {
+      try {
+        await client.query("ROLLBACK");
+      } catch {
+        // Preserve the original error
+      }
     }
 
     throw error;
@@ -427,6 +441,7 @@ const deleteEvent = async (
     client.release();
   }
 };
+
 
 export const eventService = {
   createEvent,

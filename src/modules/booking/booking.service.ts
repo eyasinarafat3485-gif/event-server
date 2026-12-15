@@ -2,37 +2,42 @@ import { pool } from "../../db";
 import { AppError } from "../../utils/appError";
 import type { ICreateBookingPayload } from "./booking.interface";
 
-const createBooking = async (
+const bookingevent = async (
   payload: ICreateBookingPayload,
   attendeeId: number,
 ) => {
-  // Step 1: Validate booking information
-  if (!payload || typeof payload !== "object") {
+  // Step 1: Validate booking payload
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     throw new AppError(400, "Booking information is required");
   }
 
   const { event_id, tickets_booked } = payload;
 
-  if (!Number.isInteger(event_id) || event_id <= 0) {
+  // Step 2: Validate event ID
+  if (!Number.isSafeInteger(event_id) || event_id <= 0) {
     throw new AppError(400, "Invalid event ID");
   }
 
-  if (!Number.isInteger(tickets_booked) || tickets_booked <= 0) {
+  // Step 3: Validate ticket quantity
+  if (!Number.isSafeInteger(tickets_booked) || tickets_booked <= 0) {
     throw new AppError(400, "Tickets booked must be a positive integer");
   }
 
-  if (!Number.isInteger(attendeeId) || attendeeId <= 0) {
+  // Step 4: Validate authenticated user
+  if (!Number.isSafeInteger(attendeeId) || attendeeId <= 0) {
     throw new AppError(401, "Authentication required");
   }
 
   const client = await pool.connect();
+  let transactionStarted = false;
 
   try {
-    // Step 2: Start database transaction
+    // Step 5: Start transaction
     await client.query("BEGIN");
+    transactionStarted = true;
 
-    // Step 3: Find and lock the requested event
-    const eventQuery = await client.query(
+    // Step 6: Find and lock event
+    const eventResult = await client.query(
       `SELECT id, organizer_id, date, available_seats
        FROM events
        WHERE id = $1
@@ -40,32 +45,35 @@ const createBooking = async (
       [event_id],
     );
 
-    const event = eventQuery.rows[0];
-
-    // Step 4: Check event existence
-    if (!event) {
+    if (eventResult.rows.length === 0) {
       throw new AppError(404, "Event not found");
     }
 
-    // Step 5: Prevent organizer from booking own event
+    const event = eventResult.rows[0];
+
+    // Step 7: Prevent organizer from booking own event
     if (Number(event.organizer_id) === attendeeId) {
       throw new AppError(403, "You cannot book tickets for your own event");
     }
 
-    // Step 6: Check whether event has already started
-    if (new Date(event.date).getTime() <= Date.now()) {
+    // Step 8: Check event date
+    const eventTime = new Date(event.date).getTime();
+
+    if (!Number.isFinite(eventTime) || eventTime <= Date.now()) {
       throw new AppError(
         400,
         "Cannot book tickets for an event that has already started",
       );
     }
 
-    // Step 7: Check seat availability
-    if (Number(event.available_seats) < tickets_booked) {
+    // Step 9: Check available seats
+    const availableSeats = Number(event.available_seats);
+
+    if (availableSeats < tickets_booked) {
       throw new AppError(400, "Insufficient available seats for this event");
     }
 
-    // Step 8: Reserve the requested seats
+    // Step 10: Update available seats
     await client.query(
       `UPDATE events
        SET available_seats = available_seats - $1,
@@ -74,50 +82,54 @@ const createBooking = async (
       [tickets_booked, event_id],
     );
 
-    // Step 9: Insert booking and calculate price in PostgreSQL
-    const bookingQuery = await client.query(
-      `INSERT INTO bookings (
-         event_id,
-         attendee_id,
-         tickets_booked,
-         total_price,
-         status
-      )
-      SELECT
-        id,
-        $2,
-        $3::INTEGER,
-        price * $3::NUMERIC,
-        'confirmed'
-      FROM events
-      WHERE id = $1
-       RETURNING
-         id,
-         event_id,
-         attendee_id,
-         tickets_booked,
-         total_price,
-         status,
-         created_at,
-         updated_at`,
+    // Step 11: Create booking using current event price
+    const bookingResult = await client.query(
+      `
+INSERT INTO bookings (
+  event_id,
+  attendee_id,
+  tickets_booked,
+  total_price,
+  status
+)
+SELECT
+  id,
+  $2,
+  $3::INTEGER,
+  price * $3::INTEGER,
+  'confirmed'
+FROM events
+WHERE id = $1
+RETURNING
+  id,
+  event_id,
+  attendee_id,
+  tickets_booked,
+  total_price,
+  status,
+  created_at,
+  updated_at
+`,
       [event_id, attendeeId, tickets_booked],
     );
 
-    // Step 10: Save both database changes
+    // Step 12: Commit transaction
     await client.query("COMMIT");
+    transactionStarted = false;
 
-    return bookingQuery.rows[0];
+    return bookingResult.rows[0];
   } catch (error) {
-    // Undo all changes if anything fails
-    try {
-      await client.query("ROLLBACK");
-    } catch {
-      // Preserve the original error
+    console.error("CREATE BOOKING DATABASE ERROR:", error);
+
+    if (transactionStarted) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (rollbackError) {
+        console.error("ROLLBACK ERROR:", rollbackError);
+      }
     }
 
     throw error;
-  } finally {
-    client.release();
   }
 };
 
@@ -153,7 +165,6 @@ const fetchUserBookings = async (userId: number) => {
   return rows;
 };
 
-
 const cancelBooking = async (bookingId: number, userId: number) => {
   if (!Number.isSafeInteger(bookingId) || bookingId < 1) {
     throw new AppError(400, "Invalid booking ID");
@@ -169,7 +180,9 @@ const cancelBooking = async (bookingId: number, userId: number) => {
     await connection.query("BEGIN");
 
     // Find the booking and verify its owner
-    const { rows: [booking] } = await connection.query(
+    const {
+      rows: [booking],
+    } = await connection.query(
       `SELECT id, event_id, attendee_id, tickets_booked, status
        FROM bookings
        WHERE id = $1`,
@@ -200,7 +213,9 @@ const cancelBooking = async (bookingId: number, userId: number) => {
     }
 
     // Lock the related event and check its date
-    const { rows: [event] } = await connection.query(
+    const {
+      rows: [event],
+    } = await connection.query(
       `SELECT id, date
        FROM events
        WHERE id = $1
@@ -213,11 +228,16 @@ const cancelBooking = async (bookingId: number, userId: number) => {
     }
 
     if (new Date(event.date).getTime() <= Date.now()) {
-      throw new AppError(400, "Cannot cancel booking after the event has started");
+      throw new AppError(
+        400,
+        "Cannot cancel booking after the event has started",
+      );
     }
 
     // Cancel the booking
-    const { rows: [cancelledBooking] } = await connection.query(
+    const {
+      rows: [cancelledBooking],
+    } = await connection.query(
       `UPDATE bookings
        SET status = $1,
            updated_at = NOW()
@@ -251,9 +271,8 @@ const cancelBooking = async (bookingId: number, userId: number) => {
   }
 };
 
-
 export const bookingService = {
-  createBooking,
+  bookingevent,
   fetchUserBookings,
-  cancelBooking
+  cancelBooking,
 };
