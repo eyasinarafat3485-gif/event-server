@@ -154,8 +154,106 @@ const fetchUserBookings = async (userId: number) => {
 };
 
 
+const cancelBooking = async (bookingId: number, userId: number) => {
+  if (!Number.isSafeInteger(bookingId) || bookingId < 1) {
+    throw new AppError(400, "Invalid booking ID");
+  }
+
+  if (!Number.isSafeInteger(userId) || userId < 1) {
+    throw new AppError(401, "Authentication required");
+  }
+
+  const connection = await pool.connect();
+
+  try {
+    await connection.query("BEGIN");
+
+    // Find the booking and verify its owner
+    const { rows: [booking] } = await connection.query(
+      `SELECT id, event_id, attendee_id, tickets_booked, status
+       FROM bookings
+       WHERE id = $1`,
+      [bookingId],
+    );
+
+    if (!booking) {
+      throw new AppError(404, "Booking not found");
+    }
+
+    if (Number(booking.attendee_id) !== userId) {
+      throw new AppError(403, "You are not allowed to cancel this booking");
+    }
+
+    // Lock the booking before changing its status
+    const lockedBooking = await connection.query(
+      `SELECT id, event_id, tickets_booked, status
+       FROM bookings
+       WHERE id = $1
+       FOR UPDATE`,
+      [bookingId],
+    );
+
+    const currentBooking = lockedBooking.rows[0];
+
+    if (currentBooking.status === "cancelled") {
+      throw new AppError(409, "Booking has already been cancelled");
+    }
+
+    // Lock the related event and check its date
+    const { rows: [event] } = await connection.query(
+      `SELECT id, date
+       FROM events
+       WHERE id = $1
+       FOR UPDATE`,
+      [currentBooking.event_id],
+    );
+
+    if (!event) {
+      throw new AppError(404, "Event not found");
+    }
+
+    if (new Date(event.date).getTime() <= Date.now()) {
+      throw new AppError(400, "Cannot cancel booking after the event has started");
+    }
+
+    // Cancel the booking
+    const { rows: [cancelledBooking] } = await connection.query(
+      `UPDATE bookings
+       SET status = $1,
+           updated_at = NOW()
+       WHERE id = $2
+       RETURNING *`,
+      ["cancelled", bookingId],
+    );
+
+    // Return the booked tickets to the event
+    await connection.query(
+      `UPDATE events
+       SET available_seats = available_seats + $1,
+           updated_at = NOW()
+       WHERE id = $2`,
+      [currentBooking.tickets_booked, currentBooking.event_id],
+    );
+
+    await connection.query("COMMIT");
+
+    return cancelledBooking;
+  } catch (error) {
+    try {
+      await connection.query("ROLLBACK");
+    } catch {
+      // Keep the original error
+    }
+
+    throw error;
+  } finally {
+    connection.release();
+  }
+};
+
 
 export const bookingService = {
   createBooking,
-  fetchUserBookings
+  fetchUserBookings,
+  cancelBooking
 };

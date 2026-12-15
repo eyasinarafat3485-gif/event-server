@@ -52,7 +52,34 @@ const myBookingsGet = async (req: Request, res: Response) => {
 };
 
 
+const cancelBooking = async (req: Request, res: Response) => {
+  try {
+    const bookingId = Number(req.params.id);
+    const userId = req.user!.id;
+
+    const result = await bookingService.cancelBooking(
+      bookingId,
+      userId,
+    );
+
+    res.status(200).json({
+      success: true,
+      message: "Booking cancelled successfully",
+      data: result,
+    });
+  } catch (error: any) {
+    res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.statusCode
+        ? error.message
+        : "Internal Server Error",
+    });
+  }
+};
+
+
 export const bookingController = {
   createBooking,
-  myBookingsGet
+  myBookingsGet,
+  cancelBooking
 };
