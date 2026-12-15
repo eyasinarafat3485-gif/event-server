@@ -1,25 +1,25 @@
 
 import { Router } from "express";
 import { bookingController } from "./booking.controller";
-import { authenticate } from "../../middleware/auth.middleware";
+import { authentication } from "../../middleware/auth.middleware";
 
 const router = Router();
 
 router.post(
   "/",
-  authenticate,
+  authentication,
   bookingController.createBooking
 );
 
 router.get(
   "/",
-  authenticate,
+  authentication,
   bookingController.myBookingsGet
 );
 
 router.patch(
   "/:id/cancel",
-  authenticate,
+  authentication,
   bookingController.cancelBooking,
 );
 

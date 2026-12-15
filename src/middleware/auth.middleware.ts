@@ -4,7 +4,7 @@ import jwt from "jsonwebtoken";
 import config from "../config/index.js";
 import { AppError } from "../utils/appError.js";
 
-export const authenticate: RequestHandler = (req, res, next) => {
+export const authentication: RequestHandler = (req, res, next) => {
   const authHeader = req.headers.authorization;
 
   if (!authHeader) {
