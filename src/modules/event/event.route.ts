@@ -9,21 +9,21 @@ router.post(
   "/",
   authentication,
   authorize("organizer"),
-  eventController.createEvent,
+  eventController.eventCreate,
 );
 
-router.get("/", eventController.getAllEvents);
-router.get("/:id", eventController.getEventById);
+router.get("/", eventController.allEventsGet);
+router.get("/:id", eventController.eventGetById);
 router.patch(
   "/:id",
   authentication,
-  eventController.updateEvent
+  eventController.eventUpdate
 );
 
 router.delete(
   "/:id",
   authentication,
-  eventController.deleteEvent
+  eventController.eventDelete
 );
 
 export const eventRoute = router;

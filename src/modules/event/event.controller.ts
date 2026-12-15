@@ -1,77 +1,85 @@
-import type { Request, Response } from "express";
+import type { Request, Response, NextFunction } from "express";
 import { eventService } from "./event.service";
 import { AppError } from "../../utils/appError";
-import type { IUpdateEventPayload } from "./event.interface";
 
-const createEvent = async (req: Request, res: Response) => {
+const eventCreate = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
   try {
-    const organizerId = req.user!.id;
-    const newEvent = await eventService.createEvent(req.body, organizerId);
+    const eventData = req.body;
+    const userId = req.user!.id;
+
+    const createdEvent = await eventService.createEvent(
+      eventData,
+      userId,
+    );
 
     res.status(201).json({
       success: true,
       message: "Event created successfully",
-      data: newEvent,
+      data: createdEvent,
     });
-  } catch (error: any) {
-    res.status(error.statusCode || 500).json({
-      success: false,
-      message: error.statusCode ? error.message : "Internal Server Error",
-    });
+  } catch (err) {
+    next(err);
   }
 };
 
-const getAllEvents = async (req: Request, res: Response) => {
+const allEventsGet = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
   try {
-    const search = req.query.search;
+    const queryValue = req.query.search;
 
-    const events = await eventService.getAllEvents(
-      typeof search === "string" ? search : undefined,
-    );
+    const searchTerm =
+      typeof queryValue === "string" ? queryValue : undefined;
+
+    const eventList = await eventService.getAllEvents(searchTerm);
 
     res.status(200).json({
       success: true,
       message: "Events retrieved successfully",
-      data: events,
+      data: eventList,
     });
-  } catch (error: any) {
-    res.status(error.statusCode || 500).json({
-      success: false,
-      message: error.statusCode ? error.message : "Internal Server Error",
-    });
+  } catch (err) {
+    next(err);
   }
 };
 
-const getEventById = async (req: Request, res: Response) => {
+const eventGetById = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
   try {
-    const rawId = req.params.id;
+    const { id } = req.params;
 
-    if (typeof rawId !== "string" || !/^[1-9]\d*$/.test(rawId)) {
+    if (typeof id !== "string" || !/^[1-9]\d*$/.test(id)) {
       throw new AppError(400, "Invalid event ID");
     }
 
-    const eventId = Number(rawId);
+    const eventId = Number(id);
 
     if (!Number.isSafeInteger(eventId)) {
       throw new AppError(400, "Invalid event ID");
     }
 
-    const event = await eventService.getEventById(eventId);
+    const eventData = await eventService.getEventById(eventId);
 
     res.status(200).json({
       success: true,
       message: "Event retrieved successfully",
-      data: event,
+      data: eventData,
     });
-  } catch (error: any) {
-    res.status(error.statusCode || 500).json({
-      success: false,
-      message: error.statusCode ? error.message : "Internal Server Error",
-    });
+  } catch (err) {
+    next(err);
   }
 };
 
-const updateEvent = async (req: Request, res: Response) => {
+const eventUpdate = async (req: Request, res: Response) => {
   try {
     const eventId = Number(req.params.id);
 
@@ -101,7 +109,7 @@ const updateEvent = async (req: Request, res: Response) => {
   }
 };
 
-const deleteEvent = async (req: Request, res: Response) => {
+const eventDelete = async (req: Request, res: Response) => {
   try {
     const eventId = Number(req.params.id);
 
@@ -132,9 +140,9 @@ const deleteEvent = async (req: Request, res: Response) => {
 };
 
 export const eventController = {
-  createEvent,
-  getAllEvents,
-  getEventById,
-  updateEvent,
-  deleteEvent
+  eventCreate,
+  allEventsGet,
+  eventGetById,
+  eventUpdate,
+  eventDelete
 };
