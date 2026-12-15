@@ -13,8 +13,8 @@ The application emphasizes secure authentication, role-based authorization, rela
 
 - **Project Name:** EventHive
 - **Project Type:** RESTful Backend API
-- **Live Backend:** https://event-hive-six-swart.vercel.app/
-- **GitHub Repository:** https://github.com/eyasinarafat3485-gif/EventHive-Event-ticket-booking-platform-backend
+- **Live Backend:** 
+- **GitHub Repository:** https://github.com/eyasinarafat3485-gif/event-server
 - **API Version:** v1
 - **Database:** PostgreSQL (NeonDB)
 
