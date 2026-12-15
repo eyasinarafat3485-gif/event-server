@@ -112,30 +112,46 @@ const eventUpdate = async (
   }
 };
 
-const eventDelete = async (req: Request, res: Response) => {
+const eventDelete = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
   try {
-    const eventId = Number(req.params.id);
+    const { id } = req.params;
 
-    if (!Number.isInteger(eventId) || eventId <= 0) {
+    // Validate event ID
+    if (typeof id !== "string" || !/^[1-9]\d*$/.test(id)) {
       throw new AppError(400, "Invalid event ID");
     }
 
-    const organizerId = Number(req.user!.id);
+    const eventId = Number(id);
 
-    await eventService.deleteEvent(eventId, organizerId, req.user!.role);
+    if (!Number.isSafeInteger(eventId)) {
+      throw new AppError(400, "Invalid event ID");
+    }
+
+    // Get authenticated organizer information
+    const organizerId = Number(req.user!.id);
+    const userRole = req.user!.role;
+
+    // Delete event
+    await eventService.deleteEvent(
+      eventId,
+      organizerId,
+      userRole,
+    );
 
     res.status(200).json({
       success: true,
       message: "Event deleted successfully",
       data: null,
     });
-  } catch (error: any) {
-    res.status(error.statusCode || 500).json({
-      success: false,
-      message: error.statusCode ? error.message : "Internal Server Error",
-    });
+  } catch (error) {
+    next(error);
   }
 };
+
 
 export const eventController = {
   eventCreate,
