@@ -104,10 +104,9 @@ const getEventById = async (id: number) => {
     throw new AppError(400, "Invalid event ID");
   }
 
-  const eventResult = await pool.query(
-    `SELECT * FROM events WHERE id = $1`,
-    [id],
-  );
+  const eventResult = await pool.query(`SELECT * FROM events WHERE id = $1`, [
+    id,
+  ]);
 
   if (eventResult.rowCount === 0) {
     throw new AppError(404, "Event not found");
@@ -136,7 +135,7 @@ const updateEvent = async (
   eventId: number,
   organizerId: number,
   userRole: string,
-  payload: unknown
+  payload: unknown,
 ) => {
   if (!Number.isInteger(eventId) || eventId <= 0) {
     throw new AppError(400, "Invalid event ID");
@@ -150,7 +149,7 @@ const updateEvent = async (
     // 1. Find the event
     const eventResult = await client.query(
       "SELECT * FROM events WHERE id = $1 FOR UPDATE",
-      [eventId]
+      [eventId],
     );
 
     if (eventResult.rows.length === 0) {
@@ -165,10 +164,7 @@ const updateEvent = async (
     }
 
     if (Number(event.organizer_id) !== organizerId) {
-      throw new AppError(
-        403,
-        "You are not authorized to update this event"
-      );
+      throw new AppError(403, "You are not authorized to update this event");
     }
 
     // 3. Check request body
@@ -195,7 +191,7 @@ const updateEvent = async (
       "date",
       "location",
       "total_seats",
-      "price"
+      "price",
     ];
 
     for (const field of fields) {
@@ -209,23 +205,16 @@ const updateEvent = async (
     }
 
     // 5. Get updated text values
-    const title =
-      data.title !== undefined ? data.title : event.title;
+    const title = data.title !== undefined ? data.title : event.title;
 
     const description =
-      data.description !== undefined
-        ? data.description
-        : event.description;
+      data.description !== undefined ? data.description : event.description;
 
     const category =
-      data.category !== undefined
-        ? data.category
-        : event.category;
+      data.category !== undefined ? data.category : event.category;
 
     const location =
-      data.location !== undefined
-        ? data.location
-        : event.location;
+      data.location !== undefined ? data.location : event.location;
 
     // 6. Validate text fields
     if (
@@ -256,8 +245,7 @@ const updateEvent = async (
     }
 
     // 8. Validate ticket price
-    const priceValue =
-      data.price !== undefined ? data.price : event.price;
+    const priceValue = data.price !== undefined ? data.price : event.price;
 
     const priceNumber = Number(priceValue);
 
@@ -280,10 +268,7 @@ const updateEvent = async (
       !Number.isInteger(totalSeats) ||
       totalSeats <= 0
     ) {
-      throw new AppError(
-        400,
-        "Total seats must be a positive integer"
-      );
+      throw new AppError(400, "Total seats must be a positive integer");
     }
 
     // 10. Calculate available seats
@@ -294,17 +279,15 @@ const updateEvent = async (
         `SELECT COALESCE(SUM(tickets_booked), 0) AS sold_tickets
          FROM bookings
          WHERE event_id = $1 AND status = $2`,
-        [eventId, "confirmed"]
+        [eventId, "confirmed"],
       );
 
-      const soldTickets = Number(
-        bookingResult.rows[0].sold_tickets
-      );
+      const soldTickets = Number(bookingResult.rows[0].sold_tickets);
 
       if (totalSeats < soldTickets) {
         throw new AppError(
           400,
-          "Total seats cannot be less than tickets already sold"
+          "Total seats cannot be less than tickets already sold",
         );
       }
 
@@ -334,18 +317,16 @@ const updateEvent = async (
         totalSeats,
         availableSeats,
         priceValue,
-        eventId
-      ]
+        eventId,
+      ],
     );
 
     await client.query("COMMIT");
 
     return result.rows[0];
-
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
-
   } finally {
     client.release();
   }
@@ -354,7 +335,7 @@ const updateEvent = async (
 const deleteEvent = async (
   eventId: number,
   organizerId: number,
-  userRole: string
+  userRole: string,
 ) => {
   if (!Number.isInteger(eventId) || eventId <= 0) {
     throw new AppError(400, "Invalid event ID");
@@ -373,7 +354,7 @@ const deleteEvent = async (
        FROM events
        WHERE id = $1
        FOR UPDATE`,
-      [eventId]
+      [eventId],
     );
 
     if (event.rowCount === 0) {
@@ -382,20 +363,14 @@ const deleteEvent = async (
 
     // 2. Verify organizer permission
     if (userRole !== "organizer") {
-      throw new AppError(
-        403,
-        "Only organizers can delete events"
-      );
+      throw new AppError(403, "Only organizers can delete events");
     }
 
     // 3. Verify event ownership
     const ownerId = Number(event.rows[0].organizer_id);
 
     if (ownerId !== organizerId) {
-      throw new AppError(
-        403,
-        "You are not authorized to delete this event"
-      );
+      throw new AppError(403, "You are not authorized to delete this event");
     }
 
     // 4. Check whether any confirmed booking exists
@@ -406,13 +381,13 @@ const deleteEvent = async (
         WHERE event_id = $1
         AND status = 'confirmed'
       ) AS has_booking`,
-      [eventId]
+      [eventId],
     );
 
     if (hasConfirmedBooking.rows[0].has_booking) {
       throw new AppError(
         400,
-        "Cannot delete event because confirmed bookings exist"
+        "Cannot delete event because confirmed bookings exist",
       );
     }
 
@@ -421,7 +396,7 @@ const deleteEvent = async (
       `DELETE FROM events
        WHERE id = $1
        RETURNING id`,
-      [eventId]
+      [eventId],
     );
 
     if (deletedEvent.rowCount === 0) {
@@ -432,25 +407,21 @@ const deleteEvent = async (
     isTransactionActive = false;
 
     return null;
-
   } catch (error) {
     if (isTransactionActive) {
       await client.query("ROLLBACK");
     }
 
     throw error;
-
   } finally {
     client.release();
   }
 };
-
-
 
 export const eventService = {
   createEvent,
   getAllEvents,
   getEventById,
   updateEvent,
-  deleteEvent
+  deleteEvent,
 };
