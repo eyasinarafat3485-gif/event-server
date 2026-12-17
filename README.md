@@ -13,7 +13,7 @@ The application emphasizes secure authentication, role-based authorization, rela
 
 - **Project Name:** EventHive
 - **Project Type:** RESTful Backend API
-- **Live Backend:** 
+- **Live Backend:** https://assignment-2-server-nu.vercel.app
 - **GitHub Repository:** https://github.com/eyasinarafat3485-gif/event-server
 - **API Version:** v1
 - **Database:** PostgreSQL (NeonDB)
